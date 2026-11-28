@@ -82,3 +82,24 @@ test("flagValue: reads `--flag value`, else undefined", () => {
   assert.equal(flagValue(["card", "--theme"], "--theme"), undefined);
   assert.equal(flagValue(["card"], "--accent"), undefined);
 });
+
+test("resolveLaunch: an unknown option or command is an error, not a silent server", () => {
+  for (const [argv, msg] of [
+    [["--no-such-flag"], "unknown option --no-such-flag"],
+    [["--http", "--prot", "8080"], "unknown option --prot"],
+    [["cards"], "unknown command cards"],
+    [["card", "--landscape"], "card: unknown option --landscape"],
+    [["card", "extra"], "card: unknown command extra"],
+  ] as const) {
+    const l = resolveLaunch(argv, {});
+    assert.equal(l.mode, "error", argv.join(" "));
+    assert.equal(l.error, msg);
+  }
+  // Every documented flag still works, and a value flag's value is not read as an option.
+  assert.equal(resolveLaunch(["--http"], {}).mode, "http");
+  assert.equal(resolveLaunch(["--stdio"], { PORT: "8080" }).mode, "stdio");
+  assert.equal(resolveLaunch(["card", "--theme", "dark", "--accent", "#0066cc", "--expanded", "--portrait", "--stdout"], {}).mode, "card");
+  assert.equal(resolveLaunch(["card", "--accent", "--weird"], {}).mode, "card"); // a value, even if it looks like a flag
+  // help and version still win, whatever else is there.
+  assert.equal(resolveLaunch(["--nope", "--help"], {}).mode, "help");
+});
