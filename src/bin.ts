@@ -23,7 +23,7 @@ import { pathToFileURL } from "node:url";
 import { NAME, VERSION } from "./constants.js";
 import { ROOT, serveStdioServer } from "./server.js";
 
-export type Mode = "stdio" | "http" | "card" | "help" | "version";
+export type Mode = "stdio" | "http" | "card" | "help" | "version" | "error";
 
 export interface Launch {
   mode: Mode;
@@ -31,6 +31,26 @@ export interface Launch {
   port: number;
   /** directory to read from — cwd for `card`, else MCP_CONTEXT_CARD_ROOT ?? package root. */
   root: string;
+  /** mode "error": what was wrong with the arguments. */
+  error?: string;
+}
+
+/** Flags each mode reads; `card`'s value flags take the next argument. */
+const SERVER_FLAGS = ["--http", "--stdio"];
+const CARD_FLAGS = ["--expanded", "--portrait", "--stdout"];
+const CARD_VALUE_FLAGS = ["--theme", "--accent"];
+
+/** The first argument the mode doesn't read, or undefined. */
+function unknownArg(argv: readonly string[], card: boolean): string | undefined {
+  for (let i = card ? 1 : 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (card && CARD_VALUE_FLAGS.includes(a)) {
+      i++;
+      continue;
+    }
+    if (!(card ? CARD_FLAGS : SERVER_FLAGS).includes(a)) return a;
+  }
+  return undefined;
 }
 
 /** what a bare `--help` / `help` prints. */
@@ -88,6 +108,7 @@ export function bindHost(env: NodeJS.ProcessEnv = process.env): string {
  *   (nothing)                → stdio
  *   --http | PORT=<n>        → http
  *   --stdio                  → stdio, even when PORT is set
+ *   anything else            → error (a typo must not start a server that waits silently)
  */
 export function resolveLaunch(
   argv: readonly string[],
@@ -97,6 +118,12 @@ export function resolveLaunch(
 
   if (argv[0] === "help" || has("--help", "-h")) return { mode: "help", port: 0, root: ROOT };
   if (argv[0] === "version" || has("--version", "-V")) return { mode: "version", port: 0, root: ROOT };
+
+  const bad = unknownArg(argv, argv[0] === "card");
+  if (bad !== undefined) {
+    const what = bad.startsWith("-") ? `unknown option ${bad}` : `unknown command ${bad}`;
+    return { mode: "error", port: 0, root: ROOT, error: argv[0] === "card" ? `card: ${what}` : what };
+  }
 
   if (argv[0] === "card") {
     return {
@@ -134,7 +161,12 @@ const entryPath = (() => {
 })();
 if (entryPath && import.meta.url === pathToFileURL(entryPath).href) {
   const argv = process.argv.slice(2);
-  const { mode, port, root } = resolveLaunch(argv);
+  const { mode, port, root, error } = resolveLaunch(argv);
+
+  if (mode === "error") {
+    process.stderr.write(`${NAME}: ${error}\n\n${HELP}`);
+    process.exit(2);
+  }
 
   if (mode === "help") {
     process.stdout.write(HELP);
