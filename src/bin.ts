@@ -40,15 +40,34 @@ const SERVER_FLAGS = ["--http", "--stdio"];
 const CARD_FLAGS = ["--expanded", "--portrait", "--stdout"];
 const CARD_VALUE_FLAGS = ["--theme", "--accent"];
 
-/** The first argument the mode doesn't read, or undefined. */
-function unknownArg(argv: readonly string[], card: boolean): string | undefined {
+/** `--theme`'s values: the two documented ones, and `auto`, what no `--theme` gives. */
+const THEMES = ["light", "dark", "auto"];
+
+/**
+ * What's wrong with the arguments, or undefined. A value flag needs a value that
+ * isn't itself a flag (`card --theme --portrait` is a typo, not a theme), and the
+ * message names the fix where the mistake is a known shape.
+ */
+function argError(argv: readonly string[], card: boolean): string | undefined {
   for (let i = card ? 1 : 0; i < argv.length; i++) {
     const a = argv[i];
     if (card && CARD_VALUE_FLAGS.includes(a)) {
+      const v = argv[i + 1];
+      if (v === undefined || v.startsWith("--")) {
+        return `${a} needs a value${a === "--theme" ? " (light or dark)" : " (a #hex colour)"}`;
+      }
+      if (a === "--theme" && !THEMES.includes(v)) return `--theme is light or dark, not ${v}`;
       i++;
       continue;
     }
-    if (!(card ? CARD_FLAGS : SERVER_FLAGS).includes(a)) return a;
+    if (card && CARD_VALUE_FLAGS.some((f) => a.startsWith(`${f}=`))) {
+      const [f, v] = a.split("=", 2);
+      return `write ${f} ${v} (a space, not =)`;
+    }
+    if (!card && a === "card") return "card comes first: mcp-context-card card [options]";
+    if (!(card ? CARD_FLAGS : SERVER_FLAGS).includes(a)) {
+      return a.startsWith("-") ? `unknown option ${a}` : `unknown command ${a}`;
+    }
   }
   return undefined;
 }
@@ -119,9 +138,8 @@ export function resolveLaunch(
   if (argv[0] === "help" || has("--help", "-h")) return { mode: "help", port: 0, root: ROOT };
   if (argv[0] === "version" || has("--version", "-V")) return { mode: "version", port: 0, root: ROOT };
 
-  const bad = unknownArg(argv, argv[0] === "card");
-  if (bad !== undefined) {
-    const what = bad.startsWith("-") ? `unknown option ${bad}` : `unknown command ${bad}`;
+  const what = argError(argv, argv[0] === "card");
+  if (what !== undefined) {
     return { mode: "error", port: 0, root: ROOT, error: argv[0] === "card" ? `card: ${what}` : what };
   }
 

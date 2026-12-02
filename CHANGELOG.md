@@ -4,7 +4,10 @@ All notable changes to this project. Adheres to [Semantic Versioning](https://se
 
 ## Unreleased
 
+**Behaviour change:** an argument the server doesn't read now stops it with exit 2, where 1.10.2 ignored it and started. A host config that passes anything beyond the documented flags (a project path, say, as in `"args": ["-y", "mcp-context-card", "/path/to/project"]`) now fails to connect, and the reason is in the host's stderr log. Remove the extra argument; set `MCP_CONTEXT_CARD_ROOT` to point the server at a project.
+
 - **An unknown option or command is an error.** `mcp-context-card --no-such-flag` (or a typo such as `cards`) started a stdio server that waits silently for a host; it now prints `unknown option --no-such-flag` and the usage on stderr, and exits 2. `card` rejects options it doesn't read the same way. Every documented flag works as before; `--help` and `--version` still win.
+- **`card`'s value flags check their values.** `--theme` takes `light` or `dark` (and `auto`, the default); `--theme purple` and a missing value are errors. A value that is itself a flag (`card --theme --portrait`) is a typo, not a value, and is refused instead of swallowing the flag. `--accent` still ignores a colour it can't use, as documented. `card --theme=dark` and `--http card` say how to write them.
 
 ## 1.10.2 — 2026-11-27
 

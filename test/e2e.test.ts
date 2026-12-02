@@ -6,7 +6,7 @@
  */
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, execFileSync, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { appendFileSync, closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -152,6 +152,16 @@ describe("e2e — real child process", () => {
 
     const version = execFileSync(runner.command, [...runner.base, "--version"], { encoding: "utf8" });
     assert.match(version.trim(), /^\d+\.\d+\.\d+$/);
+  });
+
+  test("an unknown option: exit 2, the reason and usage on stderr, nothing on stdout, no server", () => {
+    for (const args of [["--no-such-flag"], ["cards"], ["card", "--nope"]]) {
+      const r = spawnSync(runner.command, [...runner.base, ...args], { encoding: "utf8", timeout: 60_000 });
+      assert.equal(r.status, 2, args.join(" "));
+      assert.equal(r.stdout, "", args.join(" "));
+      assert.match(r.stderr, /^mcp-context-card: (card: )?unknown (option|command) /);
+      assert.match(r.stderr, /USAGE/);
+    }
   });
 
   test("`card` subcommand: renders the target dir's card to stdout, then exits", () => {

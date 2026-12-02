@@ -90,6 +90,14 @@ test("resolveLaunch: an unknown option or command is an error, not a silent serv
     [["cards"], "unknown command cards"],
     [["card", "--landscape"], "card: unknown option --landscape"],
     [["card", "extra"], "card: unknown command extra"],
+    // A value flag's value can't be a flag: that's a typo, and it would swallow the flag.
+    [["card", "--theme", "--portriat"], "card: --theme needs a value (light or dark)"],
+    [["card", "--accent", "--portrait"], "card: --accent needs a value (a #hex colour)"],
+    [["card", "--theme"], "card: --theme needs a value (light or dark)"],
+    [["card", "--theme", "purple"], "card: --theme is light or dark, not purple"],
+    // Known flags in the wrong shape or place say how to write them.
+    [["card", "--theme=dark"], "card: write --theme dark (a space, not =)"],
+    [["--http", "card"], "card comes first: mcp-context-card card [options]"],
   ] as const) {
     const l = resolveLaunch(argv, {});
     assert.equal(l.mode, "error", argv.join(" "));
@@ -99,7 +107,8 @@ test("resolveLaunch: an unknown option or command is an error, not a silent serv
   assert.equal(resolveLaunch(["--http"], {}).mode, "http");
   assert.equal(resolveLaunch(["--stdio"], { PORT: "8080" }).mode, "stdio");
   assert.equal(resolveLaunch(["card", "--theme", "dark", "--accent", "#0066cc", "--expanded", "--portrait", "--stdout"], {}).mode, "card");
-  assert.equal(resolveLaunch(["card", "--accent", "--weird"], {}).mode, "card"); // a value, even if it looks like a flag
+  assert.equal(resolveLaunch(["card", "--theme", "auto"], {}).mode, "card");
+  assert.equal(resolveLaunch(["card", "--accent", "red"], {}).mode, "card"); // an invalid colour is ignored, as documented
   // help and version still win, whatever else is there.
   assert.equal(resolveLaunch(["--nope", "--help"], {}).mode, "help");
 });
