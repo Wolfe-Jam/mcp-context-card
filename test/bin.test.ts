@@ -35,7 +35,7 @@ test("HELP text: names the tool, the version, and the stdin gotcha", () => {
 });
 
 test("resolveLaunch: --http → http on the default port", () => {
-  assert.deepEqual(resolveLaunch(["--http"], {}), { mode: "http", port: 3000, root: ROOT });
+  assert.deepEqual(resolveLaunch(["--http"], {}), { mode: "http", port: 3000, root: ROOT , warnings: [] });
 });
 
 test("resolveLaunch: PORT set → http on that port (the hosted-deploy path)", () => {
@@ -62,7 +62,7 @@ test("resolveLaunch: MCP_CONTEXT_CARD_ROOT is resolved to an absolute path", () 
 
 test("resolveLaunch: --http + MCP_CONTEXT_CARD_ROOT compose", () => {
   const l = resolveLaunch(["--http"], { MCP_CONTEXT_CARD_ROOT: "srv/proj", PORT: "9000" });
-  assert.deepEqual(l, { mode: "http", port: 9000, root: resolve("srv/proj") });
+  assert.deepEqual(l, { mode: "http", port: 9000, root: resolve("srv/proj") , warnings: [] });
 });
 
 test("resolveLaunch: `card` → card mode, root is the cwd", () => {
@@ -83,32 +83,38 @@ test("flagValue: reads `--flag value`, else undefined", () => {
   assert.equal(flagValue(["card"], "--accent"), undefined);
 });
 
-test("resolveLaunch: an unknown option or command is an error, not a silent server", () => {
-  for (const [argv, msg] of [
-    [["--no-such-flag"], "unknown option --no-such-flag"],
-    [["--http", "--prot", "8080"], "unknown option --prot"],
-    [["cards"], "unknown command cards"],
-    [["card", "--landscape"], "card: unknown option --landscape"],
-    [["card", "extra"], "card: unknown command extra"],
-    // A value flag's value can't be a flag: that's a typo, and it would swallow the flag.
-    [["card", "--theme", "--portriat"], "card: --theme needs a value (light or dark)"],
-    [["card", "--accent", "--portrait"], "card: --accent needs a value (a #hex colour)"],
-    [["card", "--theme"], "card: --theme needs a value (light or dark)"],
-    [["card", "--theme", "purple"], "card: --theme is light or dark, not purple"],
-    // Known flags in the wrong shape or place say how to write them.
-    [["card", "--theme=dark"], "card: write --theme dark (a space, not =)"],
-    [["--http", "card"], "card comes first: mcp-context-card card [options]"],
+test("resolveLaunch: what a mode doesn't read warns, names the fix, and the run carries on as in 1.10.2", () => {
+  for (const [argv, mode, warning] of [
+    [["--no-such-flag"], "stdio", "ignoring unknown option --no-such-flag"],
+    [["--http", "--prot"], "http", "ignoring unknown option --prot"],
+    [["cards"], "stdio", "ignoring unknown command cards"],
+    [[""], "stdio", "ignoring an empty argument"],
+    [["/Users/ana/myproject"], "stdio", "ignoring /Users/ana/myproject: to read a project, set MCP_CONTEXT_CARD_ROOT=/Users/ana/myproject"],
+    [["--http", "card"], "http", "ignoring card: it must come first (mcp-context-card card [options])"],
+    [["card", "--landscape"], "card", "card: ignoring unknown option --landscape"],
+    [["card", "."], "card", "card: ignoring .: card reads the current directory; cd there, or set MCP_CONTEXT_CARD_ROOT=."],
+    [["card", "--theme"], "card", "card: --theme needs a value (light, dark or auto); using auto"],
+    [["card", "--theme", "--portrait"], "card", "card: --theme needs a value (light, dark or auto); using auto"],
+    [["card", "--theme", "purple"], "card", "card: --theme is light, dark or auto, not purple; using auto"],
+    [["card", "--accent"], "card", "card: --accent needs a #hex colour; quote it in a shell: --accent '#0066cc'"],
   ] as const) {
     const l = resolveLaunch(argv, {});
-    assert.equal(l.mode, "error", argv.join(" "));
-    assert.equal(l.error, msg);
+    assert.equal(l.mode, mode, argv.join(" "));
+    assert.deepEqual(l.warnings, [warning], argv.join(" "));
   }
-  // Every documented flag still works, and a value flag's value is not read as an option.
-  assert.equal(resolveLaunch(["--http"], {}).mode, "http");
+  // Every documented form: no warning. `=` works, `auto` and any case are themes, a bad colour is ignored as documented.
+  for (const argv of [
+    [], ["--http"], ["--stdio"], ["card"],
+    ["card", "--theme", "dark", "--accent", "#0066cc", "--expanded", "--portrait", "--stdout"],
+    ["card", "--theme=dark", "--accent=#0066cc"], ["card", "--theme", "Auto"], ["card", "--accent", "red"],
+  ]) assert.deepEqual(resolveLaunch(argv, {}).warnings, [], argv.join(" "));
   assert.equal(resolveLaunch(["--stdio"], { PORT: "8080" }).mode, "stdio");
-  assert.equal(resolveLaunch(["card", "--theme", "dark", "--accent", "#0066cc", "--expanded", "--portrait", "--stdout"], {}).mode, "card");
-  assert.equal(resolveLaunch(["card", "--theme", "auto"], {}).mode, "card");
-  assert.equal(resolveLaunch(["card", "--accent", "red"], {}).mode, "card"); // an invalid colour is ignored, as documented
-  // help and version still win, whatever else is there.
-  assert.equal(resolveLaunch(["--nope", "--help"], {}).mode, "help");
+  // help and version still win, whatever else is there, and warn about nothing.
+  assert.deepEqual(resolveLaunch(["--nope", "--help"], {}), { mode: "help", port: 0, root: resolveLaunch(["--help"], {}).root, warnings: [] });
+});
+
+test("flagValue: `--flag=value` works, and a flag is never read as a value", () => {
+  assert.equal(flagValue(["card", "--theme=dark"], "--theme"), "dark");
+  assert.equal(flagValue(["card", "--theme", "--portrait"], "--theme"), undefined);
+  assert.equal(flagValue(["card", "--theme="], "--theme"), undefined);
 });

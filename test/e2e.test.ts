@@ -154,14 +154,16 @@ describe("e2e — real child process", () => {
     assert.match(version.trim(), /^\d+\.\d+\.\d+$/);
   });
 
-  test("an unknown option: exit 2, the reason and usage on stderr, nothing on stdout, no server", () => {
-    for (const args of [["--no-such-flag"], ["cards"], ["card", "--nope"]]) {
-      const r = spawnSync(runner.command, [...runner.base, ...args], { encoding: "utf8", timeout: 60_000 });
-      assert.equal(r.status, 2, args.join(" "));
-      assert.equal(r.stdout, "", args.join(" "));
-      assert.match(r.stderr, /^mcp-context-card: (card: )?unknown (option|command) /);
-      assert.match(r.stderr, /USAGE/);
-    }
+  test("an argument a mode doesn't read: a warning on stderr, and the run carries on", () => {
+    // card exits by itself: the card is still written, the warning names the fix.
+    const c = spawnSync(runner.command, [...runner.base, "card", "--nope", "--stdout"], { encoding: "utf8", timeout: 60_000 });
+    assert.equal(c.status, 0);
+    assert.match(c.stdout, /^<!doctype html>/i);
+    assert.match(c.stderr, /^mcp-context-card: warning: card: ignoring unknown option --nope \(an error from 2\.0\)/m);
+    // The stdio server still starts, warns on stderr, and exits when stdin closes; stdout (the MCP wire) stays clean.
+    const s = spawnSync(runner.command, [...runner.base, "/some/project"], { encoding: "utf8", input: "", timeout: 60_000 });
+    assert.equal(s.stdout, "");
+    assert.match(s.stderr, /^mcp-context-card: warning: ignoring \/some\/project: to read a project, set MCP_CONTEXT_CARD_ROOT=\/some\/project/m);
   });
 
   test("`card` subcommand: renders the target dir's card to stdout, then exits", () => {
