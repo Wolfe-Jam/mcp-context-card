@@ -161,8 +161,12 @@ describe("e2e — real child process", () => {
     assert.match(c.stdout, /^<!doctype html>/i);
     assert.match(c.stderr, /^mcp-context-card: warning: card: ignoring unknown option --nope \(an error from 2\.0\)/m);
     // The stdio server still starts, warns on stderr, and exits when stdin closes; stdout (the MCP wire) stays clean.
-    const s = spawnSync(runner.command, [...runner.base, "/some/project"], { encoding: "utf8", input: "", timeout: 60_000 });
+    const env = { ...process.env };
+    delete env.PORT; // with PORT set the child would serve HTTP instead
+    const s = spawnSync(runner.command, [...runner.base, "/some/project"], { encoding: "utf8", input: "", env, timeout: 60_000 });
+    assert.equal(s.status, 0);
     assert.equal(s.stdout, "");
+    assert.match(s.stderr, /stdio/); // the server did start, after the warning
     assert.match(s.stderr, /^mcp-context-card: warning: ignoring \/some\/project: to read a project, set MCP_CONTEXT_CARD_ROOT=\/some\/project/m);
   });
 

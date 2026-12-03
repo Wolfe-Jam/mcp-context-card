@@ -9,7 +9,7 @@
  *   mcp-context-card card         → this directory's context card. At a terminal:
  *                                   writes context-card.html and opens it. Piped
  *                                   or redirected: HTML to stdout ( > card.html ).
- *                                   --theme light|dark · --accent '#hex'
+ *                                   --theme light|dark|auto · --accent '#hex'
  *                                   --expanded (all sections open) · --portrait · --stdout
  *   mcp-context-card --help       → usage
  *   mcp-context-card --version    → version
@@ -20,6 +20,7 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { safeAccent } from "agent-business-card";
 import { NAME, VERSION } from "./constants.js";
 import { ROOT, serveStdioServer } from "./server.js";
 
@@ -44,7 +45,10 @@ const CARD_VALUE_FLAGS = ["--theme", "--accent"];
 const THEMES = ["light", "dark", "auto"];
 
 /** Looks like a filesystem path (the filesystem-server habit: a project path as an argument). */
-const looksLikePath = (a: string) => a === "." || a === ".." || a.startsWith("~") || /[\\/]/.test(a);
+const looksLikePath = (a: string) =>
+  !a.startsWith("-") && !a.includes("://") && (a === "." || a === ".." || a.startsWith("~") || /[\\/]/.test(a));
+/** A value as the user would type it in a shell: quoted when it has a space. */
+const shellWord = (a: string) => (/\s/.test(a) ? `'${a}'` : a);
 
 /** `--flag=value` → [flag, value]; anything else → [arg, undefined]. */
 function splitEq(a: string): [string, string | undefined] {
@@ -59,6 +63,7 @@ function splitEq(a: string): [string, string | undefined] {
  */
 function argWarnings(argv: readonly string[], card: boolean): string[] {
   const out: string[] = [];
+  const seen = new Set<string>();
   for (let i = card ? 1 : 0; i < argv.length; i++) {
     const [a, eqValue] = splitEq(argv[i]);
     if (card && CARD_VALUE_FLAGS.includes(a)) {
@@ -70,12 +75,24 @@ function argWarnings(argv: readonly string[], card: boolean): string[] {
           i++;
         }
       }
+      if (seen.has(a)) {
+        out.push(`ignoring a second ${a}${v ? ` ${v}` : ""}: the first one counts`);
+        continue;
+      }
+      seen.add(a);
       if (a === "--theme") {
         if (!v) out.push("--theme needs a value (light, dark or auto); using auto");
         else if (!THEMES.includes(v.toLowerCase())) out.push(`--theme is light, dark or auto, not ${v}; using auto`);
       } else if (!v) {
         out.push("--accent needs a #hex colour; quote it in a shell: --accent '#0066cc'");
+      } else if (!safeAccent(v)) {
+        out.push(`--accent is a #hex colour, not ${v}; using the card's own`);
       }
+      continue;
+    }
+    if (!card && /^--?port$/.test(argv[i]) && /^\d+$/.test(argv[i + 1] ?? "")) {
+      out.push(`ignoring ${argv[i]} ${argv[i + 1]}: set PORT=${argv[i + 1]} to choose the port`);
+      i++;
       continue;
     }
     const known = card ? CARD_FLAGS : SERVER_FLAGS;
@@ -84,8 +101,8 @@ function argWarnings(argv: readonly string[], card: boolean): string[] {
     else if (!card && argv[i] === "card") out.push("ignoring card: it must come first (mcp-context-card card [options])");
     else if (looksLikePath(argv[i])) {
       out.push(card
-        ? `ignoring ${argv[i]}: card reads the current directory; cd there, or set MCP_CONTEXT_CARD_ROOT=${argv[i]}`
-        : `ignoring ${argv[i]}: to read a project, set MCP_CONTEXT_CARD_ROOT=${argv[i]}`);
+        ? `ignoring ${argv[i]}: card reads the current directory; cd there, or set MCP_CONTEXT_CARD_ROOT=${shellWord(argv[i])}`
+        : `ignoring ${argv[i]}: to read a project, set MCP_CONTEXT_CARD_ROOT=${shellWord(argv[i])}`);
     } else out.push(`ignoring unknown ${argv[i].startsWith("-") ? "option" : "command"} ${argv[i]}`);
   }
   return out;
@@ -101,7 +118,7 @@ USAGE
   mcp-context-card --stdio          force stdio even when PORT is set
   mcp-context-card card             this dir's context card — opens it in your browser
                                     at a terminal; HTML to stdout when piped ( > f.html )
-                                      --theme light|dark   --accent '#hex'
+                                      --theme light|dark|auto   --accent '#hex'   (or --theme=dark)
                                       --expanded (all sections open)   --portrait   --stdout
   mcp-context-card --help           this text
   mcp-context-card --version        print version
@@ -122,6 +139,9 @@ ENV
                           HTTP: record each AI Catalog entry's earlier id
                           (catalogs this server wrote before 1.10.0; ids are
                           now urn:air:{domain}:{name}-{kind})
+
+An argument a mode doesn't read is named in a warning on stderr, and the run
+carries on; from 2.0 it is an error.
 
 A bare run is an stdio server: it waits for a host to speak JSON-RPC on stdin,
 so it looks idle at a terminal. Try \`card\` (opens your context in a browser) or \`--http\`.
@@ -146,7 +166,7 @@ export function bindHost(env: NodeJS.ProcessEnv = process.env): string {
  *   (nothing)                → stdio
  *   --http | PORT=<n>        → http
  *   --stdio                  → stdio, even when PORT is set
- *   anything else            → error (a typo must not start a server that waits silently)
+ *   anything else            → a warning on stderr, then the run carries on as in 1.10.2 (an error from 2.0)
  */
 export function resolveLaunch(
   argv: readonly string[],
@@ -154,11 +174,14 @@ export function resolveLaunch(
 ): Launch {
   const has = (...flags: string[]) => flags.some((f) => argv.includes(f));
 
-  if (argv[0] === "help" || has("--help", "-h")) return { mode: "help", port: 0, root: ROOT, warnings: [] };
-  if (argv[0] === "version" || has("--version", "-V")) return { mode: "version", port: 0, root: ROOT, warnings: [] };
+  // help and version win, whatever else is there; the rest still gets its warnings.
+  const rest = (word: string, flags: string[]) => argv.filter((a, i) => !flags.includes(a) && !(i === 0 && a === word));
+  const warnOn = (args: string[]) => argWarnings(args, args[0] === "card").map((w) => (args[0] === "card" ? `card: ${w}` : w));
+  if (argv[0] === "help" || has("--help", "-h")) return { mode: "help", port: 0, root: ROOT, warnings: warnOn(rest("help", ["--help", "-h"])) };
+  if (argv[0] === "version" || has("--version", "-V")) return { mode: "version", port: 0, root: ROOT, warnings: warnOn(rest("version", ["--version", "-V"])) };
 
   const card = argv[0] === "card";
-  const warnings = argWarnings(argv, card).map((w) => (card ? `card: ${w}` : w));
+  const warnings = warnOn([...argv]);
 
   if (card) {
     return {
@@ -176,13 +199,18 @@ export function resolveLaunch(
   return { mode: http ? "http" : "stdio", port: portEnv ?? 3000, root, warnings };
 }
 
-/** value of `--flag <value>` or `--flag=value` in argv, or undefined. A flag is never a value. */
+/**
+ * value of `--flag <value>`, else of `--flag=value`, else undefined. The first space
+ * form wins, as in 1.10.2 (which knew only that form); a flag is never a value.
+ */
 export function flagValue(argv: readonly string[], flag: string): string | undefined {
-  const eq = argv.find((a) => a.startsWith(`${flag}=`));
-  if (eq !== undefined) return eq.slice(flag.length + 1) || undefined;
   const i = argv.indexOf(flag);
-  const v = i >= 0 ? argv[i + 1] : undefined;
-  return v === undefined || v.startsWith("--") ? undefined : v;
+  if (i >= 0) {
+    const v = argv[i + 1];
+    return v === undefined || v.startsWith("--") ? undefined : v;
+  }
+  const eq = argv.find((a) => a.startsWith(`${flag}=`));
+  return eq === undefined ? undefined : eq.slice(flag.length + 1) || undefined;
 }
 
 /**

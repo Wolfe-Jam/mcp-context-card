@@ -97,6 +97,14 @@ test("resolveLaunch: what a mode doesn't read warns, names the fix, and the run 
     [["card", "--theme", "--portrait"], "card", "card: --theme needs a value (light, dark or auto); using auto"],
     [["card", "--theme", "purple"], "card", "card: --theme is light, dark or auto, not purple; using auto"],
     [["card", "--accent"], "card", "card: --accent needs a #hex colour; quote it in a shell: --accent '#0066cc'"],
+    [["card", "--accent", "red"], "card", "card: --accent is a #hex colour, not red; using the card's own"],
+    [["card", "--theme", "light", "--theme=dark"], "card", "card: ignoring a second --theme dark: the first one counts"],
+    [["--root=/Users/ana/proj"], "stdio", "ignoring unknown option --root=/Users/ana/proj"],
+    [["http://localhost:3000"], "stdio", "ignoring unknown command http://localhost:3000"],
+    [["My Project/x"], "stdio", "ignoring My Project/x: to read a project, set MCP_CONTEXT_CARD_ROOT='My Project/x'"],
+    [["--http", "--port", "8080"], "http", "ignoring --port 8080: set PORT=8080 to choose the port"],
+    [["--nope", "--help"], "help", "ignoring unknown option --nope"],
+    [["card", "--nope", "--version"], "version", "card: ignoring unknown option --nope"],
   ] as const) {
     const l = resolveLaunch(argv, {});
     assert.equal(l.mode, mode, argv.join(" "));
@@ -106,15 +114,16 @@ test("resolveLaunch: what a mode doesn't read warns, names the fix, and the run 
   for (const argv of [
     [], ["--http"], ["--stdio"], ["card"],
     ["card", "--theme", "dark", "--accent", "#0066cc", "--expanded", "--portrait", "--stdout"],
-    ["card", "--theme=dark", "--accent=#0066cc"], ["card", "--theme", "Auto"], ["card", "--accent", "red"],
+    ["card", "--theme=dark", "--accent=#0066cc"], ["card", "--theme", "Auto"], ["card", "--accent", "#0066cc"], ["--help"], ["version"],
   ]) assert.deepEqual(resolveLaunch(argv, {}).warnings, [], argv.join(" "));
   assert.equal(resolveLaunch(["--stdio"], { PORT: "8080" }).mode, "stdio");
-  // help and version still win, whatever else is there, and warn about nothing.
-  assert.deepEqual(resolveLaunch(["--nope", "--help"], {}), { mode: "help", port: 0, root: resolveLaunch(["--help"], {}).root, warnings: [] });
 });
 
 test("flagValue: `--flag=value` works, and a flag is never read as a value", () => {
   assert.equal(flagValue(["card", "--theme=dark"], "--theme"), "dark");
   assert.equal(flagValue(["card", "--theme", "--portrait"], "--theme"), undefined);
   assert.equal(flagValue(["card", "--theme="], "--theme"), undefined);
+  // The first space form wins, as in 1.10.2.
+  assert.equal(flagValue(["card", "--theme", "light", "--theme=dark"], "--theme"), "light");
+  assert.equal(flagValue(["card", "--theme=dark", "--theme", "light"], "--theme"), "light");
 });
