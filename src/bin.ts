@@ -48,7 +48,9 @@ const THEMES = ["light", "dark", "auto"];
 const looksLikePath = (a: string) =>
   !a.startsWith("-") && !a.includes("://") && (a === "." || a === ".." || a.startsWith("~") || /[\\/]/.test(a));
 /** A value as the user would type it in a shell: quoted when it has a space. */
-const shellWord = (a: string) => (/\s/.test(a) ? `'${a}'` : a);
+const shellWord = (a: string) => (/[\s']/.test(a) ? `'${a.replace(/'/g, "'\\''")}'` : a);
+/** `NAME=value` typed after the command, where the shell can't read it as a variable. */
+const looksLikeEnv = (a: string) => /^[A-Z_][A-Z0-9_]*=/.test(a);
 
 /** `--flag=value` → [flag, value]; anything else → [arg, undefined]. */
 function splitEq(a: string): [string, string | undefined] {
@@ -63,10 +65,19 @@ function splitEq(a: string): [string, string | undefined] {
  */
 function argWarnings(argv: readonly string[], card: boolean): string[] {
   const out: string[] = [];
-  const seen = new Set<string>();
+  // Which occurrence of a value flag counts: the first space form, else the first `=` form (flagValue's rule).
+  const counts = new Map<string, number>();
+  if (card) {
+    for (const f of CARD_VALUE_FLAGS) {
+      const space = argv.indexOf(f);
+      const eq = argv.findIndex((x) => x.startsWith(`${f}=`));
+      if (space >= 0 || eq >= 0) counts.set(f, space >= 0 ? space : eq);
+    }
+  }
   for (let i = card ? 1 : 0; i < argv.length; i++) {
     const [a, eqValue] = splitEq(argv[i]);
     if (card && CARD_VALUE_FLAGS.includes(a)) {
+      const i0 = i;
       let v = eqValue;
       if (v === undefined) {
         const next = argv[i + 1];
@@ -75,11 +86,10 @@ function argWarnings(argv: readonly string[], card: boolean): string[] {
           i++;
         }
       }
-      if (seen.has(a)) {
-        out.push(`ignoring a second ${a}${v ? ` ${v}` : ""}: the first one counts`);
+      if (counts.get(a) !== i0) {
+        out.push(`ignoring another ${a}${v ? ` ${v}` : ""}: only one counts (the first ${a} <value>, else the first ${a}=)`);
         continue;
       }
-      seen.add(a);
       if (a === "--theme") {
         if (!v) out.push("--theme needs a value (light, dark or auto); using auto");
         else if (!THEMES.includes(v.toLowerCase())) out.push(`--theme is light, dark or auto, not ${v}; using auto`);
@@ -90,14 +100,20 @@ function argWarnings(argv: readonly string[], card: boolean): string[] {
       }
       continue;
     }
-    if (!card && /^--?port$/.test(argv[i]) && /^\d+$/.test(argv[i + 1] ?? "")) {
+    if (!card && /^(--?port|-p)$/.test(argv[i]) && /^\d+$/.test(argv[i + 1] ?? "")) {
       out.push(`ignoring ${argv[i]} ${argv[i + 1]}: set PORT=${argv[i + 1]} to choose the port`);
       i++;
+      continue;
+    }
+    const portEq = !card ? /^--?port=(\d+)$/.exec(argv[i]) : null;
+    if (portEq) {
+      out.push(`ignoring ${argv[i]}: set PORT=${portEq[1]} to choose the port`);
       continue;
     }
     const known = card ? CARD_FLAGS : SERVER_FLAGS;
     if (known.includes(argv[i])) continue;
     if (argv[i] === "") out.push("ignoring an empty argument");
+    else if (looksLikeEnv(argv[i])) out.push(`ignoring ${argv[i]}: an environment variable goes before the command (${shellWord(argv[i])} mcp-context-card …)`);
     else if (!card && argv[i] === "card") out.push("ignoring card: it must come first (mcp-context-card card [options])");
     else if (looksLikePath(argv[i])) {
       out.push(card
@@ -175,10 +191,12 @@ export function resolveLaunch(
   const has = (...flags: string[]) => flags.some((f) => argv.includes(f));
 
   // help and version win, whatever else is there; the rest still gets its warnings.
-  const rest = (word: string, flags: string[]) => argv.filter((a, i) => !flags.includes(a) && !(i === 0 && a === word));
+  const MODE_FLAGS = ["--help", "-h", "--version", "-V"];
+  const modeWord = argv[0] === "help" || argv[0] === "version";
+  const rest = () => argv.filter((a) => !MODE_FLAGS.includes(a) && !(modeWord && (a === "help" || a === "version")));
   const warnOn = (args: string[]) => argWarnings(args, args[0] === "card").map((w) => (args[0] === "card" ? `card: ${w}` : w));
-  if (argv[0] === "help" || has("--help", "-h")) return { mode: "help", port: 0, root: ROOT, warnings: warnOn(rest("help", ["--help", "-h"])) };
-  if (argv[0] === "version" || has("--version", "-V")) return { mode: "version", port: 0, root: ROOT, warnings: warnOn(rest("version", ["--version", "-V"])) };
+  if (argv[0] === "help" || has("--help", "-h")) return { mode: "help", port: 0, root: ROOT, warnings: warnOn(rest()) };
+  if (argv[0] === "version" || has("--version", "-V")) return { mode: "version", port: 0, root: ROOT, warnings: warnOn(rest()) };
 
   const card = argv[0] === "card";
   const warnings = warnOn([...argv]);

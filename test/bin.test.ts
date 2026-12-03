@@ -98,7 +98,12 @@ test("resolveLaunch: what a mode doesn't read warns, names the fix, and the run 
     [["card", "--theme", "purple"], "card", "card: --theme is light, dark or auto, not purple; using auto"],
     [["card", "--accent"], "card", "card: --accent needs a #hex colour; quote it in a shell: --accent '#0066cc'"],
     [["card", "--accent", "red"], "card", "card: --accent is a #hex colour, not red; using the card's own"],
-    [["card", "--theme", "light", "--theme=dark"], "card", "card: ignoring a second --theme dark: the first one counts"],
+    [["card", "--theme", "light", "--theme=dark"], "card", "card: ignoring another --theme dark: only one counts (the first --theme <value>, else the first --theme=)"],
+    [["card", "--theme=dark", "--theme", "light"], "card", "card: ignoring another --theme dark: only one counts (the first --theme <value>, else the first --theme=)"],
+    [["MCP_CONTEXT_CARD_ROOT=/proj"], "stdio", "ignoring MCP_CONTEXT_CARD_ROOT=/proj: an environment variable goes before the command (MCP_CONTEXT_CARD_ROOT=/proj mcp-context-card …)"],
+    [["It's/x"], "stdio", "ignoring It's/x: to read a project, set MCP_CONTEXT_CARD_ROOT='It'\\''s/x'"],
+    [["--port=8080"], "stdio", "ignoring --port=8080: set PORT=8080 to choose the port"],
+    [["-p", "8080"], "stdio", "ignoring -p 8080: set PORT=8080 to choose the port"],
     [["--root=/Users/ana/proj"], "stdio", "ignoring unknown option --root=/Users/ana/proj"],
     [["http://localhost:3000"], "stdio", "ignoring unknown command http://localhost:3000"],
     [["My Project/x"], "stdio", "ignoring My Project/x: to read a project, set MCP_CONTEXT_CARD_ROOT='My Project/x'"],
@@ -114,7 +119,7 @@ test("resolveLaunch: what a mode doesn't read warns, names the fix, and the run 
   for (const argv of [
     [], ["--http"], ["--stdio"], ["card"],
     ["card", "--theme", "dark", "--accent", "#0066cc", "--expanded", "--portrait", "--stdout"],
-    ["card", "--theme=dark", "--accent=#0066cc"], ["card", "--theme", "Auto"], ["card", "--accent", "#0066cc"], ["--help"], ["version"],
+    ["card", "--theme=dark", "--accent=#0066cc"], ["card", "--theme", "Auto"], ["card", "--accent", "#0066cc"], ["--help"], ["version"], ["--help", "--version"], ["help", "version"],
   ]) assert.deepEqual(resolveLaunch(argv, {}).warnings, [], argv.join(" "));
   assert.equal(resolveLaunch(["--stdio"], { PORT: "8080" }).mode, "stdio");
 });
