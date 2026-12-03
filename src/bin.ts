@@ -9,7 +9,7 @@
  *   mcp-context-card card         → this directory's context card. At a terminal:
  *                                   writes context-card.html and opens it. Piped
  *                                   or redirected: HTML to stdout ( > card.html ).
- *                                   --theme light|dark · --accent #hex
+ *                                   --theme light|dark|auto · --accent '#hex'
  *                                   --expanded (all sections open) · --portrait · --stdout
  *   mcp-context-card --help       → usage
  *   mcp-context-card --version    → version
@@ -20,10 +20,11 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { safeAccent } from "agent-business-card";
 import { NAME, VERSION } from "./constants.js";
 import { ROOT, serveStdioServer } from "./server.js";
 
-export type Mode = "stdio" | "http" | "card" | "help" | "version" | "error";
+export type Mode = "stdio" | "http" | "card" | "help" | "version";
 
 export interface Launch {
   mode: Mode;
@@ -31,8 +32,8 @@ export interface Launch {
   port: number;
   /** directory to read from — cwd for `card`, else MCP_CONTEXT_CARD_ROOT ?? package root. */
   root: string;
-  /** mode "error": what was wrong with the arguments. */
-  error?: string;
+  /** what the mode didn't read: printed on stderr, then the run carries on (an error from 2.0). */
+  warnings: string[];
 }
 
 /** Flags each mode reads; `card`'s value flags take the next argument. */
@@ -40,17 +41,87 @@ const SERVER_FLAGS = ["--http", "--stdio"];
 const CARD_FLAGS = ["--expanded", "--portrait", "--stdout"];
 const CARD_VALUE_FLAGS = ["--theme", "--accent"];
 
-/** The first argument the mode doesn't read, or undefined. */
-function unknownArg(argv: readonly string[], card: boolean): string | undefined {
+/** `--theme`'s values: the two documented ones, and `auto`, what no `--theme` gives. Any case. */
+const THEMES = ["light", "dark", "auto"];
+
+/** Looks like a filesystem path (the filesystem-server habit: a project path as an argument). */
+const looksLikePath = (a: string) =>
+  !a.startsWith("-") && !a.includes("://") && (a === "." || a === ".." || a.startsWith("~") || /[\\/]/.test(a));
+/** A value as the user would type it in a shell: quoted when it has a space. */
+const shellWord = (a: string) => (/[\s']/.test(a) ? `'${a.replace(/'/g, "'\\''")}'` : a);
+/** `NAME=value` typed after the command, where the shell can't read it as a variable. */
+const looksLikeEnv = (a: string) => /^[A-Z_][A-Z0-9_]*=/.test(a);
+
+/** `--flag=value` → [flag, value]; anything else → [arg, undefined]. */
+function splitEq(a: string): [string, string | undefined] {
+  const k = a.indexOf("=");
+  return a.startsWith("--") && k > 2 ? [a.slice(0, k), a.slice(k + 1)] : [a, undefined];
+}
+
+/**
+ * What the mode doesn't read, as warnings. 1.10.2 ignored all of it silently; now it
+ * says so on stderr, names the fix where the shape is known, and carries on as before.
+ * From 2.0 these become errors. A value flag's value is never itself a flag.
+ */
+function argWarnings(argv: readonly string[], card: boolean): string[] {
+  const out: string[] = [];
+  // Which occurrence of a value flag counts: the first space form, else the first `=` form (flagValue's rule).
+  const counts = new Map<string, number>();
+  if (card) {
+    for (const f of CARD_VALUE_FLAGS) {
+      const space = argv.indexOf(f);
+      const eq = argv.findIndex((x) => x.startsWith(`${f}=`));
+      if (space >= 0 || eq >= 0) counts.set(f, space >= 0 ? space : eq);
+    }
+  }
   for (let i = card ? 1 : 0; i < argv.length; i++) {
-    const a = argv[i];
+    const [a, eqValue] = splitEq(argv[i]);
     if (card && CARD_VALUE_FLAGS.includes(a)) {
+      const i0 = i;
+      let v = eqValue;
+      if (v === undefined) {
+        const next = argv[i + 1];
+        if (next !== undefined && !next.startsWith("--")) {
+          v = next;
+          i++;
+        }
+      }
+      if (counts.get(a) !== i0) {
+        out.push(`ignoring another ${a}${v ? ` ${v}` : ""}: only one counts (the first ${a} <value>, else the first ${a}=)`);
+        continue;
+      }
+      if (a === "--theme") {
+        if (!v) out.push("--theme needs a value (light, dark or auto); using auto");
+        else if (!THEMES.includes(v.toLowerCase())) out.push(`--theme is light, dark or auto, not ${v}; using auto`);
+      } else if (!v) {
+        out.push("--accent needs a #hex colour; quote it in a shell: --accent '#0066cc'");
+      } else if (!safeAccent(v)) {
+        out.push(`--accent is a #hex colour, not ${v}; using the card's own`);
+      }
+      continue;
+    }
+    if (!card && /^(--?port|-p)$/.test(argv[i]) && /^\d+$/.test(argv[i + 1] ?? "")) {
+      out.push(`ignoring ${argv[i]} ${argv[i + 1]}: set PORT=${argv[i + 1]} to choose the port`);
       i++;
       continue;
     }
-    if (!(card ? CARD_FLAGS : SERVER_FLAGS).includes(a)) return a;
+    const portEq = !card ? /^--?port=(\d+)$/.exec(argv[i]) : null;
+    if (portEq) {
+      out.push(`ignoring ${argv[i]}: set PORT=${portEq[1]} to choose the port`);
+      continue;
+    }
+    const known = card ? CARD_FLAGS : SERVER_FLAGS;
+    if (known.includes(argv[i])) continue;
+    if (argv[i] === "") out.push("ignoring an empty argument");
+    else if (looksLikeEnv(argv[i])) out.push(`ignoring ${argv[i]}: an environment variable goes before the command (${shellWord(argv[i])} mcp-context-card …)`);
+    else if (!card && argv[i] === "card") out.push("ignoring card: it must come first (mcp-context-card card [options])");
+    else if (looksLikePath(argv[i])) {
+      out.push(card
+        ? `ignoring ${argv[i]}: card reads the current directory; cd there, or set MCP_CONTEXT_CARD_ROOT=${shellWord(argv[i])}`
+        : `ignoring ${argv[i]}: to read a project, set MCP_CONTEXT_CARD_ROOT=${shellWord(argv[i])}`);
+    } else out.push(`ignoring unknown ${argv[i].startsWith("-") ? "option" : "command"} ${argv[i]}`);
   }
-  return undefined;
+  return out;
 }
 
 /** what a bare `--help` / `help` prints. */
@@ -63,7 +134,7 @@ USAGE
   mcp-context-card --stdio          force stdio even when PORT is set
   mcp-context-card card             this dir's context card — opens it in your browser
                                     at a terminal; HTML to stdout when piped ( > f.html )
-                                      --theme light|dark   --accent #hex
+                                      --theme light|dark|auto   --accent '#hex'   (or --theme=dark)
                                       --expanded (all sections open)   --portrait   --stdout
   mcp-context-card --help           this text
   mcp-context-card --version        print version
@@ -84,6 +155,9 @@ ENV
                           HTTP: record each AI Catalog entry's earlier id
                           (catalogs this server wrote before 1.10.0; ids are
                           now urn:air:{domain}:{name}-{kind})
+
+An argument a mode doesn't read is named in a warning on stderr, and the run
+carries on; from 2.0 it is an error.
 
 A bare run is an stdio server: it waits for a host to speak JSON-RPC on stdin,
 so it looks idle at a terminal. Try \`card\` (opens your context in a browser) or \`--http\`.
@@ -108,7 +182,7 @@ export function bindHost(env: NodeJS.ProcessEnv = process.env): string {
  *   (nothing)                → stdio
  *   --http | PORT=<n>        → http
  *   --stdio                  → stdio, even when PORT is set
- *   anything else            → error (a typo must not start a server that waits silently)
+ *   anything else            → a warning on stderr, then the run carries on as in 1.10.2 (an error from 2.0)
  */
 export function resolveLaunch(
   argv: readonly string[],
@@ -116,20 +190,23 @@ export function resolveLaunch(
 ): Launch {
   const has = (...flags: string[]) => flags.some((f) => argv.includes(f));
 
-  if (argv[0] === "help" || has("--help", "-h")) return { mode: "help", port: 0, root: ROOT };
-  if (argv[0] === "version" || has("--version", "-V")) return { mode: "version", port: 0, root: ROOT };
+  // help and version win, whatever else is there; the rest still gets its warnings.
+  const MODE_FLAGS = ["--help", "-h", "--version", "-V"];
+  const modeWord = argv[0] === "help" || argv[0] === "version";
+  const rest = () => argv.filter((a) => !MODE_FLAGS.includes(a) && !(modeWord && (a === "help" || a === "version")));
+  const warnOn = (args: string[]) => argWarnings(args, args[0] === "card").map((w) => (args[0] === "card" ? `card: ${w}` : w));
+  if (argv[0] === "help" || has("--help", "-h")) return { mode: "help", port: 0, root: ROOT, warnings: warnOn(rest()) };
+  if (argv[0] === "version" || has("--version", "-V")) return { mode: "version", port: 0, root: ROOT, warnings: warnOn(rest()) };
 
-  const bad = unknownArg(argv, argv[0] === "card");
-  if (bad !== undefined) {
-    const what = bad.startsWith("-") ? `unknown option ${bad}` : `unknown command ${bad}`;
-    return { mode: "error", port: 0, root: ROOT, error: argv[0] === "card" ? `card: ${what}` : what };
-  }
+  const card = argv[0] === "card";
+  const warnings = warnOn([...argv]);
 
-  if (argv[0] === "card") {
+  if (card) {
     return {
       mode: "card",
       port: 0,
       root: env.MCP_CONTEXT_CARD_ROOT ? resolve(env.MCP_CONTEXT_CARD_ROOT) : process.cwd(),
+      warnings,
     };
   }
   const n = Number(env.PORT);
@@ -137,13 +214,21 @@ export function resolveLaunch(
   const forceStdio = argv.includes("--stdio");
   const http = !forceStdio && (argv.includes("--http") || portEnv !== undefined);
   const root = env.MCP_CONTEXT_CARD_ROOT ? resolve(env.MCP_CONTEXT_CARD_ROOT) : ROOT;
-  return { mode: http ? "http" : "stdio", port: portEnv ?? 3000, root };
+  return { mode: http ? "http" : "stdio", port: portEnv ?? 3000, root, warnings };
 }
 
-/** value of `--flag <value>` in argv, or undefined. */
+/**
+ * value of `--flag <value>`, else of `--flag=value`, else undefined. The first space
+ * form wins, as in 1.10.2 (which knew only that form); a flag is never a value.
+ */
 export function flagValue(argv: readonly string[], flag: string): string | undefined {
   const i = argv.indexOf(flag);
-  return i >= 0 && i + 1 < argv.length ? argv[i + 1] : undefined;
+  if (i >= 0) {
+    const v = argv[i + 1];
+    return v === undefined || v.startsWith("--") ? undefined : v;
+  }
+  const eq = argv.find((a) => a.startsWith(`${flag}=`));
+  return eq === undefined ? undefined : eq.slice(flag.length + 1) || undefined;
 }
 
 /**
@@ -161,12 +246,9 @@ const entryPath = (() => {
 })();
 if (entryPath && import.meta.url === pathToFileURL(entryPath).href) {
   const argv = process.argv.slice(2);
-  const { mode, port, root, error } = resolveLaunch(argv);
-
-  if (mode === "error") {
-    process.stderr.write(`${NAME}: ${error}\n\n${HELP}`);
-    process.exit(2);
-  }
+  const { mode, port, root, warnings } = resolveLaunch(argv);
+  // stderr only: in stdio mode stdout is the MCP wire. The run carries on, as 1.10.2 did.
+  for (const w of warnings) process.stderr.write(`${NAME}: warning: ${w} (an error from 2.0)\n`);
 
   if (mode === "help") {
     process.stdout.write(HELP);
@@ -174,7 +256,7 @@ if (entryPath && import.meta.url === pathToFileURL(entryPath).href) {
     process.stdout.write(`${VERSION}\n`);
   } else if (mode === "card") {
     const { renderCard, safeAccent } = await import("./render-card.js");
-    const theme = flagValue(argv, "--theme");
+    const theme = flagValue(argv, "--theme")?.toLowerCase();
     const html = renderCard(root, {
       theme: theme === "light" || theme === "dark" ? theme : "auto",
       accent: safeAccent(flagValue(argv, "--accent")),

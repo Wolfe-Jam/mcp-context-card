@@ -6,7 +6,7 @@
  */
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, execFileSync, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { appendFileSync, closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -152,6 +152,22 @@ describe("e2e — real child process", () => {
 
     const version = execFileSync(runner.command, [...runner.base, "--version"], { encoding: "utf8" });
     assert.match(version.trim(), /^\d+\.\d+\.\d+$/);
+  });
+
+  test("an argument a mode doesn't read: a warning on stderr, and the run carries on", () => {
+    // card exits by itself: the card is still written, the warning names the fix.
+    const c = spawnSync(runner.command, [...runner.base, "card", "--nope", "--stdout"], { encoding: "utf8", timeout: 60_000 });
+    assert.equal(c.status, 0);
+    assert.match(c.stdout, /^<!doctype html>/i);
+    assert.match(c.stderr, /^mcp-context-card: warning: card: ignoring unknown option --nope \(an error from 2\.0\)/m);
+    // The stdio server still starts, warns on stderr, and exits when stdin closes; stdout (the MCP wire) stays clean.
+    const env = { ...process.env };
+    delete env.PORT; // with PORT set the child would serve HTTP instead
+    const s = spawnSync(runner.command, [...runner.base, "/some/project"], { encoding: "utf8", input: "", env, timeout: 60_000 });
+    assert.equal(s.status, 0);
+    assert.equal(s.stdout, "");
+    assert.match(s.stderr, /stdio/); // the server did start, after the warning
+    assert.match(s.stderr, /^mcp-context-card: warning: ignoring \/some\/project: to read a project, set MCP_CONTEXT_CARD_ROOT=\/some\/project/m);
   });
 
   test("`card` subcommand: renders the target dir's card to stdout, then exits", () => {
