@@ -241,7 +241,7 @@ was saved with: after changing the config, start a new chat.
 
 If the command fails to spawn (`spawn npx ENOENT` — seen on Cursor, whose host
 process doesn't inherit a shell `PATH`; `bunx` would fail the same way), use
-absolute paths: hosts don't expand `~` or look anything up. Set `command` to
+absolute paths: hosts don't expand `~`, and search only their own `PATH`. Set `command` to
 what `which bunx` prints, or to what `which node` prints with the installed
 `dist/bin.js` as the arg. A full path to `npx` doesn't help: `npx` itself needs
 `node` on the `PATH`. See

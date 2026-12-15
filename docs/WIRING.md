@@ -34,8 +34,8 @@
 - **`command: "bunx"` or `"npx"` fails to spawn on some hosts** (`spawn npx
   ENOENT`) — the host's process spawn doesn't inherit a shell `PATH`, even
   though a login shell has one. Observed with Cursor; goose Desktop loads the
-  shell `PATH`, so a bare `bunx` works there. Hosts don't expand `~` or search
-  anything, so every path must be absolute. Two fixes:
+  shell `PATH`, so a bare `bunx` works there. Hosts don't expand `~`, and search
+  only their own `PATH`, so give absolute paths. Two fixes:
   - `command`: what `which bunx` prints, `args: ["mcp-context-card"]`. With no
     `node` on that `PATH`, `bunx` runs the server on Bun.
   - `command`: what `which node` prints, `args`: the installed package's
