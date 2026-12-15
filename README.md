@@ -22,6 +22,9 @@ title, one-liner. Flip it for the back: About, Context, Memory, Discovery.
 bunx mcp-context-card card     # or: npx mcp-context-card card
 ```
 
+Every `bunx` command in this README also works as `npx` (`npx -y` in a host
+config).
+
 **In your AI client**, once the server is added ([Add it to your setup](#add-it-to-your-setup)), say
 **show context card**. The AI picks where it appears: drawn in the chat by
 hosts that support MCP Apps, as Markdown elsewhere. Name a place to choose:
@@ -196,7 +199,8 @@ goose, Claude Desktop, Cursor, or any stdio host:
 ```
 
 No Bun? Use `"command": "npx"` with `"args": ["-y", "mcp-context-card"]`. Either
-way the server runs on Node.
+way the server runs on Node when `node` is on the host's `PATH`; without it,
+`bunx` runs the server on Bun instead.
 
 No path to configure: the server asks the host which project you're in (MCP
 roots — goose sends its session's working directory, the Cursor editor its open
@@ -236,9 +240,11 @@ it than `npx`); goose waits for it. A goose chat keeps the extension command it
 was saved with: after changing the config, start a new chat.
 
 If the command fails to spawn (`spawn npx ENOENT` — seen on Cursor, whose host
-process doesn't inherit a shell `PATH`; `bunx` would fail the same way), give
-its full path (`~/.bun/bin/bunx`, or what `which npx` prints), or point
-`command` at `node` and the installed `dist/bin.js` — see
+process doesn't inherit a shell `PATH`; `bunx` would fail the same way), use
+absolute paths: hosts don't expand `~` or look anything up. Set `command` to
+what `which bunx` prints, or to what `which node` prints with the installed
+`dist/bin.js` as the arg. A full path to `npx` doesn't help: `npx` itself needs
+`node` on the `PATH`. See
 [docs/WIRING.md](./docs/WIRING.md#1-running-it-in-a-host). Transport choice is
 in [docs/TRANSPORT.md](./docs/TRANSPORT.md).
 
