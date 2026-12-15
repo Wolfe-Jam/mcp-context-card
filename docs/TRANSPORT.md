@@ -20,8 +20,16 @@ The server speaks both MCP protocol eras, on both transports:
   capabilities in a `_meta` envelope on every request. No `initialize`.
 - **2025** (2024-10-07 to 2025-11-25) — the client opens with `initialize`.
 
-A client that negotiates (Claude Code and goose already do) gets 2026-07-28;
-an older client gets 2025, unchanged from 1.x. The Server Card lists both.
+A client that negotiates (Claude Code does) gets 2026-07-28; an older client
+gets 2025, unchanged from 1.x. The Server Card lists both.
+
+**goose over stdio gets 2025.** goose Desktop and the goose CLI (client names
+`goose-app`, `goose-cli`, `goose-desktop`) also open with `server/discover`, but
+goose releases on rmcp before 3.12 drop a server whose discover reply they read
+after their ~10 s window ([#119](https://github.com/Wolfe-Jam/mcp-context-card/issues/119)).
+So the stdio server never answers goose's `server/discover`; goose falls back to
+`initialize`. goose run as an agent inside another editor sends that editor's
+name and is answered as usual.
 
 **A root's `uri` should be `file://`.** The spec says it MUST be; the Cursor
 editor (3.29.9) sends a bare absolute path (`/Users/me/project`). The server

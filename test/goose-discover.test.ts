@@ -95,16 +95,29 @@ describe("stdio: goose's discover gets no reply, initialize does", () => {
       }
     });
     const write = (m: object) => child.stdin.write(JSON.stringify(m) + "\n");
+    let exited: number | null | undefined;
+    child.once("exit", (code) => {
+      exited = code;
+      waiters.splice(0).forEach((w) => w());
+    });
+    /** The reply to `id`; fails (never hangs) if the child exits or 20 s pass. */
     const reply = async (id: number) => {
+      const deadline = Date.now() + 20_000;
       for (;;) {
         const m = got.find((x) => x.id === id && !("method" in x));
         if (m) return m;
-        await new Promise<void>((r) => waiters.push(r));
+        if (exited !== undefined) throw new Error(`server exited (code ${exited}) before replying to id ${id}`);
+        const left = deadline - Date.now();
+        if (left <= 0) throw new Error(`no reply to id ${id} within 20 s`);
+        await new Promise<void>((r) => {
+          const t = setTimeout(r, left);
+          waiters.push(() => (clearTimeout(t), r()));
+        });
       }
     };
     const end = async () => {
       child.stdin.end();
-      await new Promise((r) => child.once("exit", r));
+      if (exited === undefined) await new Promise((r) => child.once("exit", r));
     };
     return { got, write, reply, end };
   };

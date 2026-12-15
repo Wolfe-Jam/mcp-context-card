@@ -223,8 +223,9 @@ official MCP Apps helper, so it reports its size and fits its frame (about
 `"env": { "MCP_CONTEXT_CARD_APP": "plain" }`. Everywhere else the card is
 plain either way.
 
-In goose, the card appears about 10 s after a chat starts: the server doesn't
-answer goose's `server/discover`, so goose falls back to `initialize`. goose
+In goose Desktop and the goose CLI (stdio), the card appears about 10 s after a
+chat starts: the server doesn't answer goose's `server/discover`, so goose falls
+back to `initialize`. goose
 releases on rmcp before 3.12 drop a server whose discover reply they read late;
 with no reply, a slow start only delays the card ([#119](https://github.com/Wolfe-Jam/mcp-context-card/issues/119)).
 A goose chat keeps the extension command it was saved with: after changing the
