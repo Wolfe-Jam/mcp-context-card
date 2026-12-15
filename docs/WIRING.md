@@ -31,13 +31,19 @@
   `AGENTS.md`, `project.fafm`, and `.well-known/fafa`. Always wins over roots.
   Over HTTP there are no roots, so it's the only way to pick a project there.
 - `stdout` is the JSON‑RPC wire; logging is on `stderr`.
-- **`command: "npx"` fails to spawn on some hosts** (`spawn npx ENOENT`) — the
-  host's process spawn doesn't inherit a shell `PATH` that has `npx` on it,
-  even though a login shell does. Observed with Cursor. Fix: point `command`
-  at an absolute path to `node`, with the installed package's `dist/bin.js` as
-  the arg — e.g. `command: "node"`, `args: ["/path/to/node_modules/mcp-context-card/dist/bin.js"]`
-  (or wherever `npm install -g` / your package manager put it; find it with
-  `npm root -g` or `which mcp-context-card` after a global install).
+- **`command: "bunx"` or `"npx"` fails to spawn on some hosts** (`spawn npx
+  ENOENT`) — the host's process spawn doesn't inherit a shell `PATH`, even
+  though a login shell has one. Observed with Cursor; goose Desktop loads the
+  shell `PATH`, so a bare `bunx` works there. Hosts don't expand `~`, and search
+  only their own `PATH`, so give absolute paths. Two fixes:
+  - `command`: what `which bunx` prints, `args: ["mcp-context-card"]`. With no
+    `node` on that `PATH`, `bunx` runs the server on Bun.
+  - `command`: what `which node` prints, `args`: the installed package's
+    `dist/bin.js`, e.g. `["/abs/path/to/node_modules/mcp-context-card/dist/bin.js"]`
+    (find it with `npm root -g` after a global install).
+
+  A full path to `npx` doesn't help: `npx` is itself a Node script and needs
+  `node` on the `PATH`.
 
 ### Streamable HTTP (remote)
 

@@ -19,8 +19,11 @@ rendered as one card you can read.
 title, one-liner. Flip it for the back: About, Context, Memory, Discovery.
 
 ```
-npx mcp-context-card card
+bunx mcp-context-card card     # or: npx mcp-context-card card
 ```
+
+Every `bunx` command in this README also works as `npx` (`npx -y` in a host
+config).
 
 **In your AI client**, once the server is added ([Add it to your setup](#add-it-to-your-setup)), say
 **show context card**. The AI picks where it appears: drawn in the chat by
@@ -117,10 +120,10 @@ writes the full card to `context-card.html`.
 for a screenshot or print.
 
 ```
-npx mcp-context-card card            # at a terminal: writes context-card.html and opens it
-npx mcp-context-card card --portrait # the tall view
-npx mcp-context-card card --expanded # both faces flat, every section open
-npx mcp-context-card card > x.html   # piped/redirected: raw HTML to stdout
+bunx mcp-context-card card            # at a terminal: writes context-card.html and opens it
+bunx mcp-context-card card --portrait # the tall view
+bunx mcp-context-card card --expanded # both faces flat, every section open
+bunx mcp-context-card card > x.html   # piped/redirected: raw HTML to stdout
 GET /card                            # live, on the HTTP transport
 GET /card?layout=portrait&theme=light&accent=%230066cc
 ```
@@ -164,8 +167,8 @@ configure — the tier follows what's actually there.
 To author or keep the facts layer true outside a session:
 
 ```bash
-npx agents-md-facts          # author / refresh AGENTS.md
-npx agents-md-facts --check  # fail if missing or stale (CI, pre-commit)
+bunx agents-md-facts         # author / refresh AGENTS.md
+bunx agents-md-facts --check # fail if missing or stale (CI, pre-commit)
 ```
 
 ### See the card
@@ -173,7 +176,7 @@ npx agents-md-facts --check  # fail if missing or stale (CI, pre-commit)
 One command, no host, no config — from your project directory:
 
 ```bash
-npx mcp-context-card card
+bunx mcp-context-card card     # or: npx mcp-context-card card
 ```
 
 At a terminal it writes `context-card.html` and opens it in your browser. Piped
@@ -188,12 +191,16 @@ goose, Claude Desktop, Cursor, or any stdio host:
 {
   "mcpServers": {
     "contextcard": {
-      "command": "npx",
-      "args": ["-y", "mcp-context-card"]
+      "command": "bunx",
+      "args": ["mcp-context-card"]
     }
   }
 }
 ```
+
+No Bun? Use `"command": "npx"` with `"args": ["-y", "mcp-context-card"]`. Either
+way the server runs on Node when `node` is on the host's `PATH`; without it,
+`bunx` runs the server on Bun instead.
 
 No path to configure: the server asks the host which project you're in (MCP
 roots — goose sends its session's working directory, the Cursor editor its open
@@ -202,7 +209,7 @@ folder), then falls back to the directory it was started in if that has an
 reports which project it picked and how. To pin one project instead, set
 `"env": { "MCP_CONTEXT_CARD_ROOT": "/abs/path/to/your/project" }`; that always
 wins. Identity is optional. Over HTTP instead:
-`MCP_CONTEXT_CARD_ROOT=/abs/path/to/your/project PORT=8080 npx mcp-context-card`.
+`MCP_CONTEXT_CARD_ROOT=/abs/path/to/your/project PORT=8080 bunx mcp-context-card`.
 HTTP has no roots and no start-directory fallback: without `MCP_CONTEXT_CARD_ROOT`
 it serves this package's own files. Requires Node ≥22.
 
@@ -228,12 +235,16 @@ chat starts: the server doesn't answer goose's `server/discover`, so goose falls
 back to `initialize`. goose
 releases on rmcp before 3.12 drop a server whose discover reply they read late;
 with no reply, a slow start only delays the card ([#119](https://github.com/Wolfe-Jam/mcp-context-card/issues/119)).
-A goose chat keeps the extension command it was saved with: after changing the
-config, start a new chat.
+The first start downloads the package, which takes longer (`bunx` is quicker at
+it than `npx`); goose waits for it. A goose chat keeps the extension command it
+was saved with: after changing the config, start a new chat.
 
-If `command: "npx"` fails to spawn (`spawn npx ENOENT` — seen on Cursor, whose
-host process doesn't inherit a shell `PATH`), point `command` at `node` and
-the installed `dist/bin.js` instead — see
+If the command fails to spawn (`spawn npx ENOENT` — seen on Cursor, whose host
+process doesn't inherit a shell `PATH`; `bunx` would fail the same way), use
+absolute paths: hosts don't expand `~`, and search only their own `PATH`. Set `command` to
+what `which bunx` prints, or to what `which node` prints with the installed
+`dist/bin.js` as the arg. A full path to `npx` doesn't help: `npx` itself needs
+`node` on the `PATH`. See
 [docs/WIRING.md](./docs/WIRING.md#1-running-it-in-a-host). Transport choice is
 in [docs/TRANSPORT.md](./docs/TRANSPORT.md).
 
@@ -246,7 +257,7 @@ memory, and identity discovery without anything else changing.
 
 Each catalog entry is named `urn:air:{domain}:{name}-{kind}`
 (`urn:air:example.com:<short-name>-context` and so on), and the domain is yours.
-It comes from your project's `.fafa`: run `npx faf-cli card init` (or
+It comes from your project's `.fafa`: run `bunx faf-cli card init` (or
 `--domain example.com`), and its `agent.id` carries your domain; the short name
 is `agent.name`. No code to change. In this example we used `faf.one`; use
 your own.
