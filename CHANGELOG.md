@@ -2,6 +2,11 @@
 
 All notable changes to this project. Adheres to [Semantic Versioning](https://semver.org).
 
+## 1.10.4 — 2026-12-15
+
+- **goose loads the card after a slow start** ([#119](https://github.com/Wolfe-Jam/mcp-context-card/issues/119)). goose releases on rmcp before 3.12 close the connection when they read the `server/discover` reply after their ~10 s window ([aaif-goose/goose#13432](https://github.com/aaif-goose/goose/issues/13432)): "process quit before initialization". Over stdio the server now never answers a `server/discover` from goose Desktop or the goose CLI (`goose-app`, `goose-cli`, `goose-desktop`), so goose falls back to `initialize`, which has no deadline. In goose the card appears about 10 s after a chat starts, every time. goose run inside another editor, and every other client, is answered as before.
+- **Dependencies:** `hono` 4.13.23.
+
 ## 1.10.3 — 2026-12-02
 
 - **An argument the server or `card` doesn't read is no longer silent.** 1.10.2 ignored it without a word: a typo such as `--no-such-flag` or `cards` started the stdio server as if nothing were wrong. It now prints a warning on stderr that names it and, where the shape is known, the fix (a project path: set `MCP_CONTEXT_CARD_ROOT`; `--port 8080`: set `PORT=8080`; a variable typed after the command: put it before; `card` after a flag: put it first), then the run carries on as 1.10.2 did. This holds next to `--help` and `--version` too, and for a repeated `--theme` or `--accent` (one counts, as in 1.10.2: the first space form, else the first `=` form). Warnings go to stderr only, so the stdio wire stays clean. **From 2.0 these become errors**; each warning says so, and so does `--help`.
