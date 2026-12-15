@@ -1,8 +1,9 @@
 /**
  * Both protocol eras, from one server. A 2026-07-28 client opens with
  * `server/discover` and carries its capabilities on every request; a 2025
- * client opens with `initialize`. Claude Code and goose already try 07-28
- * first and fall back, so both paths must give the same answers.
+ * client opens with `initialize`. Claude Code tries 07-28 first and falls
+ * back, so both paths must give the same answers. (goose over stdio is held
+ * to 2025: test/goose-discover.test.ts, #119.)
  */
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
