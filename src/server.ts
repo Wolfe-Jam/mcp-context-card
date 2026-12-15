@@ -17,7 +17,7 @@
  * Both protocol eras are served: 2026-07-28 (`server/discover`, a `_meta`
  * envelope on every request) and 2025 (`initialize`). See docs/TRANSPORT.md.
  */
-import { serveStdio, type StdioServerHandle } from "@modelcontextprotocol/server/stdio";
+import { serveStdio, StdioServerTransport, type StdioServerHandle } from "@modelcontextprotocol/server/stdio";
 import { CLIENT_CAPABILITIES_META_KEY, inputRequired, inputResponse, isInputRequiredResult, Server, type StandardSchemaV1 } from "@modelcontextprotocol/server";
 import type {
   ClientCapabilities,
@@ -39,6 +39,7 @@ import { cardCounts, renderAppsCard, renderCard, renderCardText, safeAccent, typ
 export { NAME, VERSION, SERVER_CARD_URI } from "./constants.js";
 import { NAME, VERSION, SERVER_CARD_URI, CARD_UI_URI, MCP_APP_MIME, UI_EXTENSION, REGISTRY_NAME, TITLE, SERVER_CARD_MEDIA_TYPE, cardAppFromEnv, toCardApp, type CardApp } from "./constants.js";
 import { serverCard } from "./server-card.js";
+import { withoutGooseDiscover } from "./transport/goose.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Default package root — `dist/` at runtime, `src/` under tsx. Both are one up. */
@@ -621,7 +622,10 @@ export function createServer(root: string = ROOT, opts: ServerOptions = {}): Ser
  *  `server/discover`, a 2025 client with `initialize`. The factory builds one
  *  instance per connection, for that connection's era. */
 export function serveStdioServer(root: string = ROOT, opts: ServerOptions = {}): StdioServerHandle {
-  return serveStdio(({ era }) => createServer(root, { ...opts, era }));
+  // goose's server/discover is dropped before the era choice: see transport/goose.ts (#119)
+  return serveStdio(({ era }) => createServer(root, { ...opts, era }), {
+    transport: withoutGooseDiscover(new StdioServerTransport()),
+  });
 }
 
 /** Connect a server instance to a transport you supply. 2025 era only (the
